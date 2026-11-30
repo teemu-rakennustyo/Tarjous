@@ -346,11 +346,23 @@ const DEFAULTS = {
     {id:"h4",tyyppi:"mat",nimi:"Pesuhuoneen lattiakaivo",yks:"kpl",osto:60,myynti:null,h:null},
     {id:"h5",tyyppi:"mat",nimi:"Seinälaatta, perus",yks:"m²",osto:25,myynti:null,h:null},
     {id:"h6",tyyppi:"mat",nimi:"Lattialaatta, perus",yks:"m²",osto:18,myynti:null,h:null},
-    {id:"h7",tyyppi:"mat",nimi:"Kiinnityslaasti 25 kg",yks:"säkki",osto:22,myynti:null,h:null},
+    {id:"h7",tyyppi:"mat",nimi:"Schönox Q6 kiinnityslaasti",yks:"säkki",osto:31.2,myynti:null,h:null},
     {id:"h8",tyyppi:"mat",nimi:"Saumauslaasti 5 kg",yks:"kpl",osto:15,myynti:null,h:null},
-    {id:"h9",tyyppi:"mat",nimi:"Saniteettisilikoni",yks:"putki",osto:10,myynti:null,h:null},
+    {id:"h9",tyyppi:"mat",nimi:"Saniteettisilikoni",yks:"putki",osto:12.5,myynti:null,h:null},
     {id:"h10",tyyppi:"mat",nimi:"Pohjuste / tartuntamaali 5 l",yks:"kpl",osto:20,myynti:null,h:null},
-    {id:"h11",tyyppi:"mat",nimi:"Sisänurkkavahvike",yks:"kpl",osto:5,myynti:null,h:null}
+    {id:"h11",tyyppi:"mat",nimi:"Sisänurkkavahvike",yks:"kpl",osto:5,myynti:null,h:null},
+    {id:"h12",tyyppi:"mat",nimi:"Tulppalevy 30 mm",yks:"kpl",osto:26,myynti:null,h:null},
+    {id:"h13",tyyppi:"mat",nimi:"Masa liimamassa (tulppalevyn kiinnitys)",yks:"tuubi",osto:11.25,myynti:null,h:null},
+    {id:"t1",tyyppi:"tyo",nimi:"Putkityöt: suihkusekoittajan ja putkien irrotus ja takaisinasennus (sis. tarvikkeet)",yks:"urakka",osto:null,myynti:311,h:6},
+    {id:"t2",tyyppi:"tyo",nimi:"Seinäpaneelien purku",yks:"m²",osto:null,myynti:16,h:0.4},
+    {id:"t3",tyyppi:"tyo",nimi:"Tulppalevyn asennus seinään",yks:"m²",osto:null,myynti:40,h:1},
+    {id:"t4",tyyppi:"tyo",nimi:"Vedeneristys seinä (pohjustus, vahvikkeet, 2 krt)",yks:"m²",osto:null,myynti:32,h:0.8},
+    {id:"t5",tyyppi:"tyo",nimi:"Seinälaatoitus",yks:"m²",osto:null,myynti:92,h:2.3},
+    {id:"t6",tyyppi:"tyo",nimi:"Saumaus ja silikonit",yks:"m²",osto:null,myynti:24,h:0.6},
+    {id:"t7",tyyppi:"tyo",nimi:"Työmaan suojaus, roudaus ja siivous (pieni kohde)",yks:"urakka",osto:null,myynti:200,h:5}
+  ],
+  vertailut:[
+    "Suihkunurkan seinien uusiminen, matala kylpyhuone: paneelit purettu 120 cm nurkasta molempiin suuntiin koko 220 cm korkeudelta (n. 5,3 m² seinää), tulppalevy alustaksi, vedeneristys, laatoitus, saumaus ja silikonit. Ei lattiaa, seinälaatat eivät sisältyneet. Kokonaishinta 2 370 € sis. alv 25,5 %, josta putkityöt (suihkusekoittaja ja putket irti ja takaisin, sis. tarvikkeet) 390 € ja tarvikkeet 378 € (tulppalevy 30 mm 4 kpl 150 €, Masa liimamassa 4 tuubia 65 €, vesieriste 100 €, Schönox Q6 kiinnityslaasti 1 säkki 45 €, silikoni 1 tuubi 18 €; säkki ja tuubi laskutettu kokonaisina). Oma työ 1 602 € sis. alv = 1 276 € alv 0, työaika n. 32 h (putkityöt eivät sisälly tunteihin), eli n. 40 €/h."
   ],
   varaumat:[
     "Tarjous ei sisällä rakenteista paljastuvien piilevien vaurioiden (esim. kosteus- tai lahovauriot) korjausta.",
@@ -368,11 +380,39 @@ let DB = load();
 function load(){
   try{
     const d = JSON.parse(localStorage.getItem(STORE)||"null");
-    if(d){ d.settings = Object.assign({}, DEFAULTS.settings, d.settings); d.settings.yritys = Object.assign({}, DEFAULTS.settings.yritys, d.settings.yritys); return Object.assign(structuredClone(DEFAULTS), d); }
+    if(d){ d.settings = Object.assign({}, DEFAULTS.settings, d.settings); d.settings.yritys = Object.assign({}, DEFAULTS.settings.yritys, d.settings.yritys); return migrate(Object.assign(structuredClone(DEFAULTS), d)); }
   }catch(e){}
   const d = structuredClone(DEFAULTS);
   // Vanhan työkalun API-avain mukaan automaattisesti
   try{ const old = localStorage.getItem("tarjous_api_key"); if(old) d.settings.apiKey = old; }catch(e){}
+  return d;
+}
+/* Kertapäivitykset vanhaan dataan: uudet oletusrivit hinnastoon (vain kerran, poistettuja ei palauteta) */
+function migrate(d){
+  d.migr=d.migr||[];
+  if(!d.migr.includes("hinnasto-20261130")){
+    const ids=new Set(d.hinnasto.map(h=>h.id));
+    for(const h of DEFAULTS.hinnasto) if(!ids.has(h.id) && /^(h12|t\d+)$/.test(h.id)) d.hinnasto.push(structuredClone(h));
+    d.migr.push("hinnasto-20261130");
+  }
+  if(!d.migr.includes("hinnasto-20261130c")){
+    // Päivitä tarvikehinnat suihkunurkan tarvikelaskelman mukaan, jos käyttäjä ei ole muuttanut niitä itse
+    const H=id=>d.hinnasto.find(h=>h.id===id), D=id=>structuredClone(DEFAULTS.hinnasto.find(h=>h.id===id));
+    const h7=H("h7"); if(h7&&h7.nimi==="Kiinnityslaasti 25 kg"&&Number(h7.osto)===22) Object.assign(h7,{nimi:D("h7").nimi,osto:45});
+    const h9=H("h9"); if(h9&&Number(h9.osto)===10) h9.osto=18;
+    const h12=H("h12"); if(h12&&h12.nimi==="Tulppalevy laatoitusalustaksi + kiinnikkeet") Object.assign(h12,D("h12"));
+    if(!H("h13")){ const i=d.hinnasto.findIndex(h=>h.id==="h12"); d.hinnasto.splice(i<0?d.hinnasto.length:i+1,0,D("h13")); }
+    if(Array.isArray(d.vertailut)) d.vertailut=d.vertailut.map(v=>v.startsWith("Suihkunurkan seinien uusiminen")&&!v.includes("Tarvikelaskelma")?DEFAULTS.vertailut[0]:v);
+    d.migr.push("hinnasto-20261130c");
+  }
+  if(!d.migr.includes("hinnasto-20261130d")){
+    // Tarkennettu kalibrointi: putkityöt erikseen, tarvikehinnat sis. alv. Päivitä vain rivit, joita käyttäjä ei ole muuttanut.
+    const old={h7:[22,45],h9:[10,18],h12:[22,37.5],h13:[16.25],t1:[130],t2:[21],t3:[52],t4:[42],t5:[104],t6:[31],t7:[208]};
+    for(const id in old){ const h=d.hinnasto.find(x=>x.id===id), n=DEFAULTS.hinnasto.find(x=>x.id===id); if(!h) continue;
+      const v=Number(h.tyyppi==="tyo"?h.myynti:h.osto); if(old[id].includes(v)) Object.assign(h,structuredClone(n)); }
+    if(Array.isArray(d.vertailut)) d.vertailut=d.vertailut.map(v=>v.startsWith("Suihkunurkan seinien uusiminen")?DEFAULTS.vertailut[0]:v);
+    d.migr.push("hinnasto-20261130d");
+  }
   return d;
 }
 function save(){ try{ localStorage.setItem(STORE, JSON.stringify(DB)); }catch(e){ toast("Tallennus epäonnistui: selaimen muisti täynnä"); } }
@@ -621,12 +661,17 @@ YRITYKSEN HINNOITTELU
 OMA HINNASTO (käytä näitä hintoja aina kun tuote tai työ vastaa):
 ${hinnasto||"(tyhjä)"}
 
+TOTEUTUNEET VERTAILU-URAKAT (oikeita laskutettuja töitä; kalibroi työmäärät ja hintataso näihin, kun työ on samankaltainen):
+${(DB.vertailut||[]).map(v=>"- "+v).join("\n")||"(ei vielä)"}
+
 Jos tarvitset tuotteen tai työn, jota hinnastossa ei ole, arvioi tyypillinen suomalainen rautakaupan hinta vuonna 2026 ja merkitse "hinnastosta": false.
 
 SÄÄNNÖT
 - Työrivit: "tyyppi":"tyo", "maara" ja "yks" kuvaavat työtä (esim. 5 m² tai 1 urakka), "myynti" = myyntihinta per yksikkö alv 0, "tunnit" = arvioitu kokonaistyöaika tunteina riville. Ilman hinnaston urakkahintaa myynti per yksikkö = tunnit × ${nf(s.tuntihinta)} / määrä.
 - Materiaalirivit: "tyyppi":"mat", "osto" = ostohinta per yksikkö, "myynti" = myyntihinta per yksikkö alv 0.
 - Laske määrät kuvauksen mitoista, lisää järkevä hukka (laatat ~10 %).
+- Ota mukaan kaikki työvaiheet omina riveinään: purku (paneelit, vanhat laatat), LVI-kalusteiden irrotus ja takaisinasennus, alustalevyt, pohjustus, vedeneristys, laatoitus, saumaus, silikonit sekä suojaus, roudaus ja siivous. Pienessä kohteessa aloitus- ja lopetustyöt vievät suhteessa paljon aikaa.
+- Älä aliarvioi tunteja. Vertaa kokonaistuntimäärää ja hintaa vertailu-urakoihin ja mainitse vertailu "oletukset"-kohdassa.
 - Hinnoittele niin, että kate (myynti − kustannukset) / myynti on vähintään ${s.katetavoite} %.
 - Poimi asiakkaan tiedot tekstistä, jos niitä on. Älä keksi puuttuvia.
 - Kirjoita "saate": 2–3 lauseen asiallinen saatekirje asiakkaalle suomeksi, ilman hintoja.
@@ -1398,6 +1443,10 @@ function vSettings(){
     <h2>Hinnasto</h2>
     <p class="small muted" style="margin-bottom:8px">Materiaaleille ostohinta. Myyntihinta tyhjänä = ostohinta + materiaalien lisä. Työriveille urakkahinta ja työaika per yksikkö.</p>
     <div class="panel" id="hinnasto">${hinnastoHTML()}</div>
+
+    <h2>Vertailu-urakat</h2>
+    <p class="small muted" style="margin-bottom:8px">Toteutuneita töitä, joihin tekoäly vertaa uusia tarjouksia. Yksi työ per rivi: mitä tehtiin, määrät, tunnit ja laskutettu hinta.</p>
+    <textarea rows="6" onchange="DB.vertailut=this.value.split('\n').map(x=>x.trim()).filter(Boolean);save();toast('Tallennettu')">${esc((DB.vertailut||[]).join("\n"))}</textarea>
 
     <h2>Vakiovaraumat</h2>
     <p class="small muted" style="margin-bottom:8px">Yksi varauma per rivi. {tuntihinta} korvautuu tuntihinnalla.</p>
