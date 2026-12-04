@@ -1290,7 +1290,7 @@ function mailFuel(){
 /* =====================================================================
    TUNNIT
    ===================================================================== */
-const MUU="__muu";
+const MUU="__muu", PEK="__pek";
 const hourPlace = h=>{ if(h.tyyppi==="pekkanen") return "Pekkanen"; const j=h.jobId&&job(h.jobId); return j?jobName(j):(h.kohde||"?"); };
 const hoursJobOpts = sel=>jobOpts(sel)+`<option value="${MUU}" ${sel===MUU?"selected":""}>Muu kohde (kirjoita)</option>`;
 
@@ -1362,17 +1362,16 @@ function vEditHours(p){
   if(!e){ R.p={}; return vHours(R.p); }
   setTop("Muokkaa tunteja",true);
   const pek=e.tyyppi==="pekkanen";
-  const sel=e.jobId&&job(e.jobId)?e.jobId:MUU;
+  const sel=pek?PEK:e.jobId&&job(e.jobId)?e.jobId:MUU;
   const teks=DB.tekijat.includes(e.tekija)?DB.tekijat:[...DB.tekijat,e.tekija];
   $("#view").innerHTML=`
     <div class="stack">
-      ${pek?`<p class="small muted">Pekkaskirjaus</p>`:`
-      <label class="f"><span>Työmaa</span><select id="hJob" onchange="$('#hKohdeW').hidden=this.value!=='${MUU}'">${sel!==MUU&&!activeJobs().some(j=>j.id===sel)?`<option value="${sel}" selected>${esc(job(sel).nro)}  ${esc(jobName(job(sel)))}</option>`:""}${hoursJobOpts(sel)}</select></label>
-      <label class="f" id="hKohdeW" ${sel===MUU?"":"hidden"}><span>Kohde</span><input id="hKohde" value="${esc(e.kohde||"")}" placeholder="Esim. Valtakatu 37"/></label>`}
+      <label class="f"><span>Työmaa</span><select id="hJob" onchange="$('#hKohdeW').hidden=this.value!=='${MUU}';$('#hHl').textContent=this.value==='${PEK}'?'Pekkasta':'Tunnit'">${sel!==MUU&&sel!==PEK&&!activeJobs().some(j=>j.id===sel)?`<option value="${sel}" selected>${esc(job(sel).nro)}  ${esc(jobName(job(sel)))}</option>`:""}${hoursJobOpts(sel)}<option value="${PEK}" ${pek?"selected":""}>Pekkanen</option></select></label>
+      <label class="f" id="hKohdeW" ${sel===MUU?"":"hidden"}><span>Kohde</span><input id="hKohde" value="${esc(pek?"":e.kohde||"")}" placeholder="Esim. Valtakatu 37"/></label>
       <div class="grid2"><label class="f"><span>Tekijä</span><select id="hTek">${teks.map(t=>`<option ${t===e.tekija?"selected":""}>${esc(t)}</option>`).join("")}</select></label>
       <label class="f"><span>Päivä</span><input id="hPvm" type="date" value="${esc(e.pvm||todayISO())}"/></label></div>
-      <label class="f"><span>${pek?"Pekkasta":"Tunnit"}</span><div class="row"><button class="btn sm ghost" onclick="stepH(-0.5)" aria-label="Vähemmän">−</button><input id="hH" class="r" inputmode="decimal" value="${nf(e.tunnit)}" style="text-align:center;font-size:22px;font-weight:700"/><button class="btn sm ghost" onclick="stepH(0.5)" aria-label="Enemmän">+</button></div></label>
-      ${pek?"":`<label class="f"><span>Mitä tehtiin (näkyy tuntilistassa)</span><input id="hKuv" value="${esc(e.kuvaus||"")}" placeholder="Esim. vedeneristys, 2. kerros"/></label>`}
+      <label class="f"><span id="hHl">${pek?"Pekkasta":"Tunnit"}</span><div class="row"><button class="btn sm ghost" onclick="stepH(-0.5)" aria-label="Vähemmän">−</button><input id="hH" class="r" inputmode="decimal" value="${nf(e.tunnit)}" style="text-align:center;font-size:22px;font-weight:700"/><button class="btn sm ghost" onclick="stepH(0.5)" aria-label="Enemmän">+</button></div></label>
+      <label class="f"><span>Mitä tehtiin / lisätieto (näkyy tuntilistassa)</span><input id="hKuv" value="${esc(e.kuvaus||"")}" placeholder="Esim. vedeneristys, 2. kerros"/></label>
     </div>
     <button class="btn" style="margin-top:16px" onclick="saveEditHours('${e.id}')">Tallenna muutokset</button>
     <div class="grid2" style="margin-top:10px">
@@ -1385,11 +1384,14 @@ function saveEditHours(id){
   const t=num($("#hH").value); if(!t){ toast("Lisää tunnit"); return; }
   const pvm=$("#hPvm").value; if(!pvm){ toast("Valitse päivä"); return; }
   const oldJob=e.jobId;
-  if(e.tyyppi!=="pekkanen"){
-    const jv=$("#hJob").value, muu=jv===MUU||!jv, kohde=($("#hKohde")?.value||"").trim();
+  const jv=$("#hJob").value;
+  if(jv===PEK){ e.tyyppi="pekkanen"; e.jobId=null; e.kohde="Pekkanen"; }
+  else {
+    const muu=jv===MUU||!jv, kohde=($("#hKohde")?.value||"").trim();
     if(muu && !kohde){ toast("Kirjoita kohde"); $("#hKohde").focus(); return; }
-    e.jobId=muu?null:jv; e.kohde=muu?kohde:""; e.kuvaus=$("#hKuv").value.trim();
+    delete e.tyyppi; e.jobId=muu?null:jv; e.kohde=muu?kohde:"";
   }
+  e.kuvaus=$("#hKuv").value.trim();
   e.tekija=$("#hTek").value; e.pvm=pvm; e.tunnit=t; e.muokattu=Date.now();
   if(oldJob&&job(oldJob)) touch(job(oldJob));
   if(e.jobId&&job(e.jobId)) touch(job(e.jobId));
