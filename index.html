@@ -1347,7 +1347,7 @@ function saveHours(){
   if(t && muu && !kohde){ toast("Kirjoita kohde"); $("#hKohde").focus(); return; }
   const tek=$("#hTek").value, pvm=$("#hPvm").value, now=Date.now();
   let h=null;
-  if(p) DB.hours.push({id:uid(),tyyppi:"pekkanen",jobId:null,kohde:"Pekkanen",tekija:tek,pvm,tunnit:p,kuvaus:"",luotu:now});
+  if(p) DB.hours.push({id:uid(),tyyppi:"pekkanen",jobId:null,kohde:"Pekkanen",tekija:tek,pvm,tunnit:p,kuvaus:t?"":$("#hKuv").value.trim(),luotu:now});
   if(t){ h={id:uid(),jobId:muu?null:jv,kohde:muu?kohde:"",tekija:tek,pvm,tunnit:t,kuvaus:$("#hKuv").value.trim(),luotu:now+1}; DB.hours.push(h); }
   if(h&&h.jobId) touch(job(h.jobId)); else save();
   try{ localStorage.setItem("kr_last_hours",JSON.stringify({jobId:t?(muu?MUU:h.jobId):(JSON.parse(localStorage.getItem("kr_last_hours")||"{}").jobId),kohde:t&&muu?kohde:"",tekija:tek,h:t+p})); }catch(e){}
