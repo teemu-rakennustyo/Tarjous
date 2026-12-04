@@ -60,6 +60,7 @@ h3{font-weight:650;font-size:15px;margin:0 0 6px}
 
 /* Lomake */
 label.f{display:block}
+[hidden]{display:none!important}
 label.f>span{display:block;font-size:12.5px;color:var(--savi);margin-bottom:4px}
 input,textarea,select{width:100%;background:var(--bitumi);border:1px solid var(--multa3);border-radius:var(--r-s);padding:11px 12px;font-size:15px;outline:none;transition:border-color .15s}
 input:focus,textarea:focus,select:focus{border-color:var(--kulta)}
@@ -178,6 +179,11 @@ nav.bar button.fab span.c svg{stroke:#1d170d;width:28px;height:28px;stroke-width
 .li .tx span{font-size:12.5px;color:var(--savi)}
 .li .am{font-weight:700;white-space:nowrap}
 .li .x{color:var(--savi);font-size:18px;width:32px;height:32px}
+.li.ed{cursor:pointer}
+.li.ed:active{background:var(--multa2)}
+.li .pen{color:var(--savi);font-size:15px;width:32px;height:32px;flex:none}
+.wrow{cursor:pointer;border-radius:6px}
+.wrow:active{background:var(--multa2)}
 
 .bar2{height:8px;border-radius:4px;background:var(--multa2);overflow:hidden;margin-top:6px}
 .bar2 i{display:block;height:100%;background:var(--kulta);border-radius:4px}
@@ -950,7 +956,7 @@ function toteumaHTML(j){
 
     <h2>Tunnit</h2>
     <div class="panel">${a.hs.length?a.hs.sort((x,y)=>(y.pvm||"").localeCompare(x.pvm||"")).map(h=>`
-      <div class="li"><div class="ic">${esc((h.tekija||"?").slice(0,2))}</div><div class="tx"><b>${esc(h.tekija)}</b><span>${fiDate(h.pvm)}${h.kuvaus?", "+esc(h.kuvaus):""}</span></div><div class="am num">${nf(h.tunnit,2)} h</div><button class="x" onclick="delHours('${h.id}')" aria-label="Poista tunnit">×</button></div>`).join(""):'<p class="small muted">Ei kirjattuja tunteja.</p>'}</div>
+      <div class="li ed" onclick="editHours('${h.id}')"><div class="ic">${esc((h.tekija||"?").slice(0,2))}</div><div class="tx"><b>${esc(h.tekija)}</b><span>${fiDate(h.pvm)}${h.kuvaus?", "+esc(h.kuvaus):""}</span></div><div class="am num">${nf(h.tunnit,2)} h</div><button class="pen" aria-label="Muokkaa tunteja">✎</button><button class="x" onclick="event.stopPropagation();delHours('${h.id}')" aria-label="Poista tunnit">×</button></div>`).join(""):'<p class="small muted">Ei kirjattuja tunteja.</p>'}</div>
 
     <div class="btns" style="margin-top:18px">${flow.map(([s,l])=>`<button class="btn ${s==="hylatty"?"line":""}" onclick="setStatus('${j.id}','${s}')">${l}</button>`).join("")}</div>`;
 }
@@ -1296,6 +1302,7 @@ const PV=["Maanantai","Tiistai","Keskiviikko","Torstai","Perjantai","Lauantai","
 let WK=null;
 
 function vHours(p){
+  if(p.edit) return vEditHours(p);
   setTop("Tunnit",true);
   const tab=p.tab||"kirjaa";
   $("#view").innerHTML=`<div class="tabs"><button class="${tab==="kirjaa"?"on":""}" onclick="R.p.tab='kirjaa';render()">Kirjaa</button><button class="${tab==="lista"?"on":""}" onclick="R.p.tab='lista';render()">Viikon tuntilista</button></div><div id="hBody"></div>`;
@@ -1322,7 +1329,8 @@ function vLog(p){
     <button class="btn" style="margin-top:16px" onclick="saveHours()">Tallenna tunnit</button>
     ${recent.length?`<h2>Viimeisimmät</h2><div class="panel">${recent.map(hourRow).join("")}</div>`:""}`;
 }
-function hourRow(h){ return `<div class="li"><div class="ic">${esc((h.tekija||"?").slice(0,2))}</div><div class="tx"><b>${esc(hourPlace(h))}</b><span>${esc(h.tekija)}, ${fiDate(h.pvm)}${h.kuvaus?", "+esc(h.kuvaus):""}</span></div><div class="am num">${nf(h.tunnit,2)} h</div><button class="x" onclick="delHours('${h.id}')" aria-label="Poista tunnit">×</button></div>`; }
+function hourRow(h){ return `<div class="li ed" onclick="editHours('${h.id}')"><div class="ic">${esc((h.tekija||"?").slice(0,2))}</div><div class="tx"><b>${esc(hourPlace(h))}</b><span>${esc(h.tekija)}, ${fiDate(h.pvm)}${h.kuvaus?", "+esc(h.kuvaus):""}</span></div><div class="am num">${nf(h.tunnit,2)} h</div><button class="pen" aria-label="Muokkaa tunteja">✎</button><button class="x" onclick="event.stopPropagation();delHours('${h.id}')" aria-label="Poista tunnit">×</button></div>`; }
+function editHours(id){ if(DB.hours.some(h=>h.id===id)) go("hours",{edit:id}); }
 function stepH(d){ const e=$("#hH"); e.value=nf(Math.max(0,num(e.value)+d)); pekSum(); }
 function stepP(d){ const e=$("#hPek"); e.value=nf(Math.max(0,num(e.value)+d)); pekSum(); }
 function pekToggle(on){
@@ -1346,6 +1354,48 @@ function saveHours(){
   const pt=p?`, pekkasta ${nf(p)} h`:"";
   toast(h&&h.jobId?`${nf(t)} h kirjattu${pt}, kate ${pct(actuals(job(h.jobId)).ennPct)}`:t?`${nf(t)} h kirjattu${pt}`:`Pekkasta ${nf(p)} h kirjattu`); render();
 }
+
+
+/* ---------- Tallennetun tuntikirjauksen muokkaus ---------- */
+function vEditHours(p){
+  const e=DB.hours.find(h=>h.id===p.edit);
+  if(!e){ R.p={}; return vHours(R.p); }
+  setTop("Muokkaa tunteja",true);
+  const pek=e.tyyppi==="pekkanen";
+  const sel=e.jobId&&job(e.jobId)?e.jobId:MUU;
+  const teks=DB.tekijat.includes(e.tekija)?DB.tekijat:[...DB.tekijat,e.tekija];
+  $("#view").innerHTML=`
+    <div class="stack">
+      ${pek?`<p class="small muted">Pekkaskirjaus</p>`:`
+      <label class="f"><span>Työmaa</span><select id="hJob" onchange="$('#hKohdeW').hidden=this.value!=='${MUU}'">${sel!==MUU&&!activeJobs().some(j=>j.id===sel)?`<option value="${sel}" selected>${esc(job(sel).nro)}  ${esc(jobName(job(sel)))}</option>`:""}${hoursJobOpts(sel)}</select></label>
+      <label class="f" id="hKohdeW" ${sel===MUU?"":"hidden"}><span>Kohde</span><input id="hKohde" value="${esc(e.kohde||"")}" placeholder="Esim. Valtakatu 37"/></label>`}
+      <div class="grid2"><label class="f"><span>Tekijä</span><select id="hTek">${teks.map(t=>`<option ${t===e.tekija?"selected":""}>${esc(t)}</option>`).join("")}</select></label>
+      <label class="f"><span>Päivä</span><input id="hPvm" type="date" value="${esc(e.pvm||todayISO())}"/></label></div>
+      <label class="f"><span>${pek?"Pekkasta":"Tunnit"}</span><div class="row"><button class="btn sm ghost" onclick="stepH(-0.5)" aria-label="Vähemmän">−</button><input id="hH" class="r" inputmode="decimal" value="${nf(e.tunnit)}" style="text-align:center;font-size:22px;font-weight:700"/><button class="btn sm ghost" onclick="stepH(0.5)" aria-label="Enemmän">+</button></div></label>
+      ${pek?"":`<label class="f"><span>Mitä tehtiin (näkyy tuntilistassa)</span><input id="hKuv" value="${esc(e.kuvaus||"")}" placeholder="Esim. vedeneristys, 2. kerros"/></label>`}
+    </div>
+    <button class="btn" style="margin-top:16px" onclick="saveEditHours('${e.id}')">Tallenna muutokset</button>
+    <div class="grid2" style="margin-top:10px">
+      <button class="btn ghost" onclick="history.back()">Peruuta</button>
+      <button class="btn line" onclick="delEditHours('${e.id}')">Poista kirjaus</button>
+    </div>`;
+}
+function saveEditHours(id){
+  const e=DB.hours.find(h=>h.id===id); if(!e) return history.back();
+  const t=num($("#hH").value); if(!t){ toast("Lisää tunnit"); return; }
+  const pvm=$("#hPvm").value; if(!pvm){ toast("Valitse päivä"); return; }
+  const oldJob=e.jobId;
+  if(e.tyyppi!=="pekkanen"){
+    const jv=$("#hJob").value, muu=jv===MUU||!jv, kohde=($("#hKohde")?.value||"").trim();
+    if(muu && !kohde){ toast("Kirjoita kohde"); $("#hKohde").focus(); return; }
+    e.jobId=muu?null:jv; e.kohde=muu?kohde:""; e.kuvaus=$("#hKuv").value.trim();
+  }
+  e.tekija=$("#hTek").value; e.pvm=pvm; e.tunnit=t; e.muokattu=Date.now();
+  if(oldJob&&job(oldJob)) touch(job(oldJob));
+  if(e.jobId&&job(e.jobId)) touch(job(e.jobId));
+  save(); toast("Tunnit päivitetty"); history.back();
+}
+function delEditHours(id){ if(!confirm("Poistetaanko tuntikirjaus?")) return; DB.hours=DB.hours.filter(h=>h.id!==id); save(); toast("Kirjaus poistettu"); history.back(); }
 
 /* ---------- Viikon tuntilista ---------- */
 function weekData(){
@@ -1372,7 +1422,7 @@ function vWeek(){
       ${W.days.filter(d=>d.i<5||d.rows.length).map((d,n)=>`
         <div style="padding:8px 0;${n?"border-top:1px solid var(--multa2)":"padding-top:0"}">
           <div class="row between"><b>${PV[d.i]} <span class="muted" style="font-weight:500">${fiDate(d.iso)}</span></b><b class="num">${d.rows.length?nf(d.rows.reduce((x,h)=>x+num(h.tunnit),0),2)+" h":'<span class="muted">–</span>'}</b></div>
-          ${d.rows.map(h=>`<div class="row between small" style="margin-top:3px"><span class="muted">${esc(hourPlace(h))}${h.kuvaus?", "+esc(h.kuvaus):""}</span><span class="row" style="gap:4px"><span class="num">${nf(h.tunnit,2)} h</span><button class="x muted" style="width:26px;height:26px" onclick="delHours('${h.id}')" aria-label="Poista">×</button></span></div>`).join("")}
+          ${d.rows.map(h=>`<div class="row between small wrow" style="margin-top:3px" onclick="editHours('${h.id}')"><span class="muted">${esc(hourPlace(h))}${h.kuvaus?", "+esc(h.kuvaus):""}</span><span class="row" style="gap:4px"><span class="num">${nf(h.tunnit,2)} h</span><button class="muted" style="width:26px;height:26px;font-size:14px" aria-label="Muokkaa">✎</button><button class="x muted" style="width:26px;height:26px" onclick="event.stopPropagation();delHours('${h.id}')" aria-label="Poista">×</button></span></div>`).join("")}
         </div>`).join("")}
       <div class="row between" style="border-top:1px solid var(--multa3);padding-top:10px;margin-top:4px;font-weight:750;font-size:18px"><span>Yhteensä</span><span class="num">${nf(W.tot,2)} h</span></div>
       ${W.pek?`<div class="row between small muted" style="margin-top:4px"><span>josta pekkasta</span><span class="num">${nf(W.pek,2)} h</span></div><div class="row between small muted"><span>työmailla</span><span class="num">${nf(W.tot-W.pek,2)} h</span></div>`:""}
