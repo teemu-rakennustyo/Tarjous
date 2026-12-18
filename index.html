@@ -307,6 +307,27 @@ nav.bar button.fab span.c svg{stroke:#1d170d;width:28px;height:28px;stroke-width
   .top{padding-left:max(16px,calc((100% - 680px)/2 + 16px));padding-right:max(16px,calc((100% - 680px)/2 + 16px))}
   nav.bar{padding-left:max(8px,calc((100% - 680px)/2));padding-right:max(8px,calc((100% - 680px)/2))}
 }
+/* Kohdekäynti: koko näytön muistiinpanot */
+body.kv{padding-bottom:0;min-height:0;overflow:hidden}
+body.kv #top,body.kv nav.bar{display:none}
+body.kv #view{max-width:none;padding:0;margin:0}
+.kv-app{position:fixed;left:0;right:0;top:var(--vvt,0px);height:var(--vvh,100dvh);display:flex;flex-direction:column;background:var(--bitumi);padding-top:env(safe-area-inset-top,0px)}
+.kv-hd{display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--multa);border-bottom:1px solid var(--multa3);flex:none}
+.kv-hd .back{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--multa2);color:var(--kalkki);font-size:18px;flex:none}
+.kv-hd .ttl{font-weight:700;font-stretch:80%;font-size:19px;flex:1}
+.kv-hd .sv{font-size:13px;color:var(--savi);white-space:nowrap}
+.kv-f{display:flex;flex-direction:column;gap:8px;padding:10px 12px 8px;flex:none}
+.kv-app input,.kv-app textarea{font-size:17px;padding:12px}
+.kv-app input::placeholder,.kv-app textarea::placeholder{color:#7d7262}
+.kv-n{flex:1;min-height:0;display:flex;padding:0 12px}
+.kv-n textarea{flex:1;height:100%;resize:none;line-height:1.5}
+.kv-bar{flex:none;display:grid;grid-template-columns:2fr 1fr;gap:8px;padding:10px 12px calc(10px + var(--safe-b));background:var(--multa);border-top:1px solid var(--multa3);margin-top:10px}
+.kv-bar .btn{padding:14px 10px;font-size:16px}
+@media (min-width:700px){
+  .kv-f{flex-direction:row}
+  .kv-f input{flex:1}
+  .kv-f,.kv-n,.kv-bar,.kv-hd{padding-left:max(12px,calc((100% - 900px)/2));padding-right:max(12px,calc((100% - 900px)/2))}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -520,7 +541,8 @@ const imgBlock = dataUrl=>({type:"image",source:{type:"base64",media_type:"image
 let R = {name:"jobs",p:{}};
 function hist(st,url,replace){ const m=replace?"replaceState":"pushState"; try{ history[m](st,"",url); }catch(e){ try{ history[m](st,""); }catch(e2){} } }
 function go(name,p={},replace){ R={name,p}; hist(R,"#"+name+(p.id?"/"+p.id:""),replace); render(); window.scrollTo(0,0); }
-window.addEventListener("popstate",e=>{ R=e.state||{name:"jobs",p:{}}; stopVoice(); render(); });
+window.addEventListener("popstate",e=>{ if(location.hash.startsWith("#kohde=")) return; kvFlush(); R=e.state||{name:"jobs",p:{}}; stopVoice(); render(); });
+window.addEventListener("hashchange",()=>{ if(location.hash.startsWith("#kohde=")) importKohde(location.hash); });
 
 function setTop(title,back){
   $("#top").innerHTML = back
@@ -528,9 +550,10 @@ function setTop(title,back){
     : `<img src="${LOGO}" alt="Rakennustyö Kaivola & Ravattinen Ay"/>`;
 }
 function render(){
+  document.body.classList.toggle("kv",R.name==="kaynti");
   const navKey = {jobs:"jobs",job:"jobs",preview:"jobs",suora:"jobs",new:"new",receipt:"receipt",hours:"hours",settings:"settings"}[R.name];
   document.querySelectorAll("nav.bar button").forEach(b=>b.classList.toggle("on",b.dataset.nav===navKey));
-  const v = {jobs:vJobs,new:vNew,suora:vSuora,job:vJob,preview:vPreview,receipt:vReceipt,hours:vHours,settings:vSettings}[R.name]||vJobs;
+  const v = {jobs:vJobs,new:vNew,suora:vSuora,job:vJob,preview:vPreview,receipt:vReceipt,hours:vHours,settings:vSettings,kaynti:vKaynti}[R.name]||vJobs;
   v(R.p||{});
   loadThumbs();
 }
@@ -552,7 +575,9 @@ function vJobs(){
   const F={kaikki:()=>true,tarjoukset:j=>j.status==="luonnos"||j.status==="lahetetty",kaynnissa:j=>j.status==="hyvaksytty",valmiit:j=>j.status==="valmis"||j.status==="hylatty"};
   const list=DB.jobs.filter(F[jobFilter]).sort((a,b)=>(b.muokattu||0)-(a.muokattu||0));
 
+  const kvk=KV.asiakas||KV.osoite||KV.muistiinpanot.trim();
   $("#view").innerHTML = `
+    ${kvk?`<div class="note row between" style="gap:10px"><span>Kohdekäynti kesken: <b>${esc(KV.osoite||KV.asiakas||"muistiinpanot")}</b></span><button class="btn sm" onclick="go('kaynti')">Jatka</button></div>`:""}
     ${!S().apiKey?`<div class="note">Lisää ensin Anthropic API-avain <a href="#" onclick="go('settings');return false" style="color:var(--kulta)">asetuksiin</a>, niin tekoäly voi laatia tarjouksia ja lukea kuitteja.</div>`:""}
     ${run.length?`
     <div class="panel">
@@ -568,6 +593,7 @@ function vJobs(){
       <div class="empty"><b>${DB.jobs.length?"Ei töitä tällä rajauksella":"Ei vielä työmaita"}</b>${DB.jobs.length?"":"Aloita tekemällä ensimmäinen tarjous: liitä tarjouspyyntö, ota kuva tai sanele arviokäynti."}</div>
       ${DB.jobs.length?"":`<button class="btn" onclick="go('new')">Tee ensimmäinen tarjous</button>`}`}
     <button class="btn line" style="margin-top:12px" onclick="go('suora')">+ Sovittu työ ilman tarjousta</button>
+    <button class="btn line" style="margin-top:8px" onclick="go('kaynti')">Kohdekäynti: muistiinpanot kohteella</button>
   `;
 }
 function jobCard(j){
@@ -608,7 +634,8 @@ function vNew(){
     ${NEW.err?`<div class="err">${esc(NEW.err)}</div>`:""}
     <button class="btn" id="draftBtn" onclick="makeDraft()" ${NEW.busy?"disabled":""}>${NEW.busy?'<span class="spin"></span> Laaditaan luonnosta…':"Laadi tarjousluonnos"}</button>
     <p class="small muted" style="margin-top:10px;text-align:center">Mikään ei lähde asiakkaalle ennen kuin hyväksyt tarjouksen.</p>
-    <button class="btn line" style="margin-top:14px" onclick="blankJob()">Aloita tyhjästä ilman tekoälyä</button>
+    <button class="btn line" style="margin-top:14px" onclick="go('kaynti')">Kohdekäynti: muistiinpanot kohteella</button>
+    <button class="btn line" style="margin-top:8px" onclick="blankJob()">Aloita tyhjästä ilman tekoälyä</button>
     <button class="btn line" style="margin-top:8px" onclick="go('suora')">Sovittu työ ilman tarjousta</button>
   `;
 }
@@ -704,6 +731,78 @@ ${text||"(vain kuvat)"}`;
 }
 
 /* =====================================================================
+   KOHDEKÄYNTI: muistiinpanot kohteella, tallennus tarjoukseksi
+   ===================================================================== */
+const KV_STORE="kr_kaynti_v1";
+let KV=(()=>{ try{ const d=JSON.parse(localStorage.getItem(KV_STORE)||"null"); if(d&&typeof d==="object") return {asiakas:String(d.asiakas||""),osoite:String(d.osoite||""),muistiinpanot:String(d.muistiinpanot||""),luotu:d.luotu||null}; }catch(e){} return {asiakas:"",osoite:"",muistiinpanot:"",luotu:null}; })();
+let kvT=null, kvBusy=false;
+function kvWrite(){ clearTimeout(kvT); kvT=null; try{ localStorage.setItem(KV_STORE,JSON.stringify(KV)); const e=$("#kvSv"); if(e) e.textContent="Tallennettu"; }catch(e){ toast("Tallennus epäonnistui: selaimen muisti täynnä"); } }
+function kvFlush(){ if(kvT) kvWrite(); }
+function kvSet(k,v){ KV[k]=v; if(!KV.luotu) KV.luotu=new Date().toISOString(); const e=$("#kvSv"); if(e) e.textContent="…"; clearTimeout(kvT); kvT=setTimeout(kvWrite,500); }
+document.addEventListener("visibilitychange",()=>{ if(document.visibilityState==="hidden") kvFlush(); });
+window.addEventListener("pagehide",kvFlush);
+/* Näppäimistön ollessa auki pidetään palkki näkyvissä: korkeus = näkyvä alue */
+(function(){ const vv=window.visualViewport; if(!vv) return; const f=()=>{ const st=document.documentElement.style; st.setProperty("--vvh",vv.height+"px"); st.setProperty("--vvt",vv.offsetTop+"px"); }; vv.addEventListener("resize",f); vv.addEventListener("scroll",f); f(); })();
+
+function vKaynti(){
+  $("#view").innerHTML=`<div class="kv-app">
+    <div class="kv-hd"><button class="back" onclick="kvFlush();go('jobs')" aria-label="Työmaat">‹</button><div class="ttl">Kohdekäynti</div><span class="sv" id="kvSv">${KV.asiakas||KV.osoite||KV.muistiinpanot?"Tallennettu":""}</span></div>
+    <div class="kv-f">
+      <input id="kvA" value="${esc(KV.asiakas)}" oninput="kvSet('asiakas',this.value)" placeholder="Asiakas (nimi ja puhelin)" autocomplete="off" enterkeyhint="next" onkeydown="if(event.key==='Enter'){event.preventDefault();$('#kvO').focus()}"/>
+      <input id="kvO" value="${esc(KV.osoite)}" oninput="kvSet('osoite',this.value)" placeholder="Osoite" autocomplete="off" enterkeyhint="next" onkeydown="if(event.key==='Enter'){event.preventDefault();$('#kvN').focus()}"/>
+    </div>
+    <div class="kv-n"><textarea id="kvN" oninput="kvSet('muistiinpanot',this.value)" placeholder="Muistiinpanot: mitat, työt, huomiot…">${esc(KV.muistiinpanot)}</textarea></div>
+    <div class="kv-bar"><button class="btn" onclick="kvToJob()">Tallenna tarjoukseksi</button><button class="btn ghost" onclick="kvNew()">Uusi kohde</button></div>
+  </div>`;
+}
+/* "Matti Meikäläinen 040 123 4567" → nimi + puh */
+function splitAsiakas(t){
+  t=String(t||"").trim(); let puh="", email="";
+  const m=t.match(/(\+?\d[\d\s\-()]{4,}\d)/); if(m){ puh=m[1].trim(); t=t.replace(m[1]," "); }
+  const e=t.match(/[^\s,;]+@[^\s,;]+\.[a-z]{2,}/i); if(e){ email=e[0]; t=t.replace(e[0]," "); }
+  return {nimi:t.replace(/\s*[,;:\-–]\s*$/,"").replace(/^\s*[,;:\-–]\s*/,"").replace(/\s{2,}/g," ").trim(),puh,email};
+}
+/* Avaa tarjous niin, että Takaisin vie Työmaihin (ei tyhjään kohdekäyntiin tai ulos sovelluksesta) */
+function openJobFresh(id){ R={name:"jobs",p:{}}; hist(R,"#jobs",true); go("job",{id}); }
+function kvToJob(){
+  if(kvBusy) return;
+  const a=KV.asiakas.trim(), o=KV.osoite.trim(), n=KV.muistiinpanot.replace(/\s+$/,"");
+  if(!a&&!o&&!n.trim()){ toast("Kirjoita ensin jotain"); return; }
+  kvBusy=true;
+  try{
+    const sa=splitAsiakas(a);
+    const j=newJob({otsikko:o||sa.nimi||a, asiakas:{nimi:sa.nimi,puh:sa.puh,email:sa.email,osoite:o,kunta:""}, muistiinpanot:n});
+    KV={asiakas:"",osoite:"",muistiinpanot:"",luotu:null}; kvWrite();
+    openJobFresh(j.id); toast("Tallennettu tarjoukseksi "+j.nro);
+  }finally{ kvBusy=false; }
+}
+function kvNew(){
+  if((KV.asiakas||KV.osoite||KV.muistiinpanot.trim()) && !confirm("Tyhjennetäänkö kentät? Tallentamattomat muistiinpanot poistuvat.")) return;
+  KV={asiakas:"",osoite:"",muistiinpanot:"",luotu:null}; kvWrite(); render(); $("#kvA")?.focus();
+}
+/* Widgetistä: #kohde=<encodeURIComponent(JSON)> → uusi avoin tarjous */
+function importKohde(hash){
+  const raw=String(hash||"").slice(7);
+  hist({name:"jobs",p:{}},"#jobs",true);   // hash pois heti, ettei päivitys tuplaa
+  let d;
+  try{ d=JSON.parse(decodeURIComponent(raw)); if(!d||typeof d!=="object"||Array.isArray(d)) throw 0; }
+  catch(e){ R={name:"jobs",p:{}}; render(); toast("Widgetin kohdetta ei voitu lukea"); return; }
+  try{
+    const t=d.tiedot&&typeof d.tiedot==="object"?d.tiedot:{};
+    const L=k=>(Array.isArray(t[k])?t[k]:(t[k]!=null?[t[k]]:[])).map(x=>String(x??"").trim()).filter(Boolean);
+    const as=L("asiakas"), os=L("osoite");
+    let nimi="",puh="",email="",muut=[];
+    for(const r of as){ const s=splitAsiakas(r); if(s.puh&&!puh) puh=s.puh; if(s.email&&!email) email=s.email; if(s.nimi){ if(!nimi) nimi=s.nimi; else muut.push(s.nimi); } }
+    const osoite=os.join(", ");
+    const notes=[...muut.map(x=>"Asiakas: "+x),...L("tyo").map(x=>"Työ: "+x),...L("mitat").map(x=>"Mitat: "+x),...L("huom")].join("\n");
+    const luotu=d.luotu?Date.parse(d.luotu):NaN;
+    const j=newJob({otsikko:String(d.nimi||"").trim()||osoite||nimi, asiakas:{nimi,puh,email,osoite,kunta:""}, muistiinpanot:notes});
+    if(isFinite(luotu)){ j.luotu=luotu; save(); }
+    openJobFresh(j.id); toast("Kohde tuotu widgetistä: "+j.nro);
+  }catch(e){ R={name:"jobs",p:{}}; render(); toast("Widgetin kohdetta ei voitu tuoda"); }
+}
+
+/* =====================================================================
    TYÖMAA: tarjous-editori + toteuma
    ===================================================================== */
 function vJob(p){
@@ -730,6 +829,10 @@ function editorHTML(j){
       ${j.kysyttavaa?.length?`<b>Varmista asiakkaalta</b><ul>${j.kysyttavaa.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}
       ${j.oletukset?.length?`<b style="display:block;margin-top:${j.kysyttavaa?.length?8:0}px">Luonnoksen oletukset</b><ul>${j.oletukset.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}
     </div>`:""}
+
+    ${j.muistiinpanot!=null&&j.muistiinpanot!==""?`<h2>Kohdekäynnin muistiinpanot</h2>
+    <textarea rows="${Math.min(14,Math.max(5,String(j.muistiinpanot).split("\n").length+1))}" style="font-size:16px" oninput="setJ('${j.id}','muistiinpanot',this.value)">${esc(j.muistiinpanot)}</textarea>
+    <p class="small muted" style="margin-top:4px">Vain sinulle, ei näy asiakkaan tarjouksessa.</p>`:""}
 
     <h2>Asiakas ja kohde</h2>
     <div class="stack">
@@ -1574,12 +1677,14 @@ $("#fileImport").onchange=e=>{
 
 /* ---------- Käynnistys ---------- */
 (function init(){
+  const kohde=location.hash.startsWith("#kohde=")?location.hash:"";
   const h=location.hash.slice(1).split("/");
-  const name=["jobs","new","suora","receipt","hours","settings","job","preview"].includes(h[0])?h[0]:"jobs";
+  const name=["jobs","new","suora","receipt","hours","settings","job","preview","kaynti"].includes(h[0])?h[0]:"jobs";
   R={name,p:h[1]?{id:h[1]}:{}};
   if((name==="job"||name==="preview")&&!job(h[1])) R={name:"jobs",p:{}};
-  hist(R,location.hash||"#jobs",true);
+  hist(R,location.hash&&!location.hash.startsWith("#kohde=")?location.hash:"#"+name+(R.p.id?"/"+R.p.id:""),true);
   render();
+  if(kohde) importKohde(kohde);
 })();
 </script>
 </body>
