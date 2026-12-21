@@ -528,15 +528,28 @@ function tape(val,target,mini){
 async function claude(content, maxTokens=4000){
   const s=S();
   if(!s.apiKey){ throw new Error("API-avain puuttuu. Lisää se Asetuksista."); }
+  /* Striimaus: pitkät vastaukset (ajattelu + JSON) eivät aikakatkaise. Ajattelu lasketaan max_tokensiin, joten raja on reilu. */
   const resp = await fetch("https://api.anthropic.com/v1/messages",{
     method:"POST",
     headers:{"Content-Type":"application/json","x-api-key":s.apiKey,"anthropic-version":"2023-06-01","anthropic-dangerous-direct-browser-access":"true"},
-    body:JSON.stringify({model:s.model||"claude-sonnet-5-5",max_tokens:maxTokens,messages:[{role:"user",content}]})
+    body:JSON.stringify({model:s.model||"claude-sonnet-5-5",max_tokens:Math.max(maxTokens,32000),stream:true,output_config:{effort:"medium"},messages:[{role:"user",content}]})
   });
-  const data = await resp.json().catch(()=>({}));
-  if(!resp.ok || data.error) throw new Error(data.error?.message || ("Palvelin vastasi "+resp.status));
-  const text=(data.content||[]).filter(c=>c.type==="text").map(c=>c.text||"").join("");
-  const sr=data.stop_reason||"?";
+  if(!resp.ok){
+    const data=await resp.json().catch(()=>({}));
+    const m=data.error?.message||("Palvelin vastasi "+resp.status);
+    if(resp.status===401) throw new Error("API-avain ei kelpaa (vanhentunut tai väärä). Luo uusi avain ja lisää se Asetuksiin.");
+    if(/credit balance/i.test(m)) throw new Error("API-tilin saldo on loppu. Lisää saldoa platform.claude.com-sivulla.");
+    throw new Error(m);
+  }
+  let text="", sr="?", errMsg="";
+  const rd=resp.body.getReader(), dec=new TextDecoder(); let buf="";
+  const handle=line=>{ if(!line.startsWith("data:")) return; let ev; try{ ev=JSON.parse(line.slice(5)); }catch(e){ return; }
+    if(ev.type==="content_block_delta"&&ev.delta?.type==="text_delta") text+=ev.delta.text||"";
+    else if(ev.type==="message_delta"&&ev.delta?.stop_reason) sr=ev.delta.stop_reason;
+    else if(ev.type==="error") errMsg=ev.error?.message||"Palvelinvirhe"; };
+  for(;;){ const {done,value}=await rd.read(); if(done) break; buf+=dec.decode(value,{stream:true}); let i; while((i=buf.indexOf("\n"))>=0){ handle(buf.slice(0,i).trim()); buf=buf.slice(i+1); } }
+  if(buf.trim()) handle(buf.trim());
+  if(errMsg) throw new Error(errMsg);
   const a=text.indexOf("{"), b=text.lastIndexOf("}");
   if(a<0||b<0){
     if(sr==="max_tokens") throw new Error("Vastaus katkesi kesken (liian pitkä). Yritä uudelleen tai lyhennä kuvausta.");
@@ -746,6 +759,8 @@ SÄÄNNÖT
 - Kirjoita "saate": 2–3 lauseen asiallinen saatekirje asiakkaalle suomeksi, ilman hintoja.
 - "oletukset": lyhyet lauseet siitä, mitä oletit (esim. mitat, purku, kuivumisajat).
 - "kysyttavaa": asiat jotka kannattaa varmistaa asiakkaalta ennen lähettämistä.
+
+Pidä "oletukset" ja "kysyttavaa" lyhyinä (enintään 8 kohtaa kumpikin). Älä kirjoita selityksiä JSONin ulkopuolelle.
 
 Palauta VAIN JSON tässä muodossa:
 {"otsikko":"lyhyt työn nimi","asiakas":{"nimi":"","puh":"","email":"","osoite":"","kunta":""},"saate":"","rivit":[{"tyyppi":"tyo","nimi":"","maara":1,"yks":"m²","myynti":0,"tunnit":0,"hinnastosta":true},{"tyyppi":"mat","nimi":"","maara":1,"yks":"kpl","osto":0,"myynti":0,"hinnastosta":true}],"oletukset":[],"kysyttavaa":[]}
