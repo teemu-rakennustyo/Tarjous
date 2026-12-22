@@ -574,8 +574,8 @@ const imgBlock = dataUrl=>({type:"image",source:{type:"base64",media_type:"image
 let R = {name:"jobs",p:{}};
 function hist(st,url,replace){ const m=replace?"replaceState":"pushState"; try{ history[m](st,"",url); }catch(e){ try{ history[m](st,""); }catch(e2){} } }
 function go(name,p={},replace){ R={name,p}; hist(R,"#"+name+(p.id?"/"+p.id:""),replace); render(); window.scrollTo(0,0); }
-window.addEventListener("popstate",e=>{ if(location.hash.startsWith("#kohde=")) return; kvFlush(); R=e.state||{name:"jobs",p:{}}; stopVoice(); render(); });
-window.addEventListener("hashchange",()=>{ if(location.hash.startsWith("#kohde=")) importKohde(location.hash); });
+window.addEventListener("popstate",e=>{ if(/^#(kohde|rivit)=/.test(location.hash)) return; kvFlush(); R=e.state||{name:"jobs",p:{}}; stopVoice(); render(); });
+window.addEventListener("hashchange",()=>{ if(location.hash.startsWith("#kohde=")) importKohde(location.hash); else if(location.hash.startsWith("#rivit=")) importRivit(location.hash); });
 
 function setTop(title,back){
   $("#top").innerHTML = back
@@ -584,9 +584,9 @@ function setTop(title,back){
 }
 function render(){
   document.body.classList.toggle("kv",R.name==="kaynti"); setIcons(R.name==="kaynti");
-  const navKey = {jobs:"jobs",job:"jobs",preview:"jobs",suora:"jobs",new:"new",receipt:"receipt",hours:"hours",settings:"settings"}[R.name];
+  const navKey = {jobs:"jobs",job:"jobs",preview:"jobs",suora:"jobs",rivit:"jobs",new:"new",receipt:"receipt",hours:"hours",settings:"settings"}[R.name];
   document.querySelectorAll("nav.bar button").forEach(b=>b.classList.toggle("on",b.dataset.nav===navKey));
-  const v = {jobs:vJobs,new:vNew,suora:vSuora,job:vJob,preview:vPreview,receipt:vReceipt,hours:vHours,settings:vSettings,kaynti:vKaynti}[R.name]||vJobs;
+  const v = {jobs:vJobs,new:vNew,suora:vSuora,job:vJob,preview:vPreview,receipt:vReceipt,hours:vHours,settings:vSettings,kaynti:vKaynti,rivit:vRivit}[R.name]||vJobs;
   v(R.p||{});
   loadThumbs();
 }
@@ -840,6 +840,104 @@ function importKohde(hash){
   }catch(e){ R={name:"jobs",p:{}}; render(); toast("Widgetin kohdetta ei voitu tuoda"); }
 }
 
+/* ---------- Rivien tuonti linkistä olemassa olevaan tarjoukseen ----------
+   #rivit=<nro>;<rivi>;…;S:<työ>:<mat>:<ali alv 0>;K:<tarkistusluku>   (välilyönti = _, m2 → m², desimaalipiste)
+   T:alku/alku:määrä:yks:myynti:tunnit:nimi:jälkeen   työrivi
+   M:alku/alku:määrä:yks:myynti:osto:nimi             materiaalirivi (osto tyhjä = sama kuin myynti)
+   A:alku/alku:työ:tarvikkeet:nimi                    alihankinta sis. alv
+   Rivi haetaan nimen alulla: löytyy → muutetaan (tyhjä kenttä ei muutu), ei löydy → lisätään. Sama linkki kahdesti ei tuplaa.
+   Jos työrivin määrä muuttuu eikä tunteja anneta, tunnit muuttuvat samassa suhteessa.
+   Tarkistusluku: rivitTark(teksti ennen ";K:"), hylkää vioittuneen linkin. */
+let RT=null;
+function rivitTark(t){ let h=7; for(const c of t) h=(h*31+c.codePointAt(0))%99991; return h; }
+function rivitLue(raw){
+  const teksti=decodeURIComponent(raw).trim(), i=teksti.lastIndexOf(";K:");
+  if(i<0||rivitTark(teksti.slice(0,i))!==Number(teksti.slice(i+3))) throw new Error("tarkistus");
+  const [nro,...rivit]=teksti.slice(0,i).split(";"), d={nro,muutokset:[]};
+  const tx=x=>String(x||"").replace(/_/g," "), yk=x=>tx(x).replace("m2","m²");
+  for(const r of rivit){
+    const [t,a,...f]=r.split(":");
+    if(t==="S"){ d.summat={tyo:num(a),mat:num(f[0]),ali:num(f[1])}; continue; }
+    const o={}, pane=(k,v,fn)=>{ if(v!==undefined&&v!=="") o[k]=fn(v); }, m={etsi:tx(a).split("/"),aseta:o};
+    if(t==="T"){ m.t="tyo"; pane("maara",f[0],num); pane("yks",f[1],yk); pane("myynti",f[2],num); pane("tunnit",f[3],num); pane("nimi",f[4],tx); if(f[5]) m.jalkeen=tx(f[5]); }
+    else if(t==="M"){ m.t="mat"; pane("maara",f[0],num); pane("yks",f[1],yk); pane("myynti",f[2],num); pane("osto",f[3]||f[2],num); pane("nimi",f[4],tx); }
+    else if(t==="A"){ m.t="ali"; pane("tyo",f[0],num); pane("tarv",f[1],num); pane("nimi",f[2],tx); o.sisAlv=true; }
+    else throw new Error("rivi");
+    if(!o.nimi){ const n=m.etsi[0]; m.uusi={nimi:n.charAt(0).toUpperCase()+n.slice(1)}; }
+    d.muutokset.push(m);
+  }
+  if(!d.nro||!d.muutokset.length) throw new Error("tyhjä");
+  return d;
+}
+function importRivit(hash){
+  const raw=String(hash||"").slice(7);
+  hist({name:"jobs",p:{}},"#jobs",true); R={name:"jobs",p:{}};
+  try{ RT=rivitLue(raw); go("rivit"); }
+  catch(e){ RT=null; render(); toast("Linkki on vioittunut. Rivejä ei tuotu."); }
+}
+function rivitTulos(j,d){
+  const norm=x=>String(x??"").trim().toLowerCase();
+  const alku=(r,t,a)=>r.tyyppi===t&&a.some(x=>norm(x)&&norm(r.nimi).startsWith(norm(x)));
+  const SALLITUT={tyo:["nimi","maara","yks","myynti","tunnit"],mat:["nimi","maara","yks","myynti","osto"],ali:["nimi","urakoitsija","tyo","tarv","sisAlv","lisa"]};
+  const puhdas=(t,o)=>Object.fromEntries(SALLITUT[t].filter(k=>o&&o[k]!==undefined).map(k=>[k,["nimi","yks","urakoitsija"].includes(k)?String(o[k]):k==="sisAlv"?!!o[k]:num(o[k])]));
+  const POHJA={tyo:{nimi:"",maara:1,yks:"urakka",myynti:0,tunnit:0},mat:{nimi:"",maara:1,yks:"kpl",osto:0,myynti:0},ali:{nimi:"",urakoitsija:"",tyo:0,tarv:0,sisAlv:true,lisa:0}};
+  const rivit=structuredClone(j.rivit), osuneet=new Set(), muutetut=[], lisatyt=[];
+  for(const m of d.muutokset){
+    if(!m||!SALLITUT[m.t]) continue;
+    const a=puhdas(m.t,m.aseta), etsi=Array.isArray(m.etsi)?m.etsi:[];
+    const r=rivit.find(x=>!osuneet.has(x.id)&&alku(x,m.t,etsi));
+    if(r){
+      const ennen={...r};
+      if(m.t==="tyo"&&a.maara!==undefined&&a.tunnit===undefined&&num(r.maara)>0) a.tunnit=Math.round(num(r.tunnit)*a.maara/num(r.maara)*100)/100;
+      Object.assign(r,a); osuneet.add(r.id);
+      if(Object.keys(a).some(k=>String(ennen[k])!==String(r[k]))) muutetut.push([ennen,r]);
+    }else{
+      const n={id:uid(),tyyppi:m.t,...POHJA[m.t],...puhdas(m.t,m.uusi),...a};
+      const i=m.jalkeen?rivit.findIndex(x=>alku(x,m.t,[m.jalkeen])):-1;
+      if(i<0) rivit.push(n); else rivit.splice(i+1,0,n);
+      osuneet.add(n.id); lisatyt.push(n);
+    }
+  }
+  const koskettu=new Set([...muutetut.map(x=>x[1].id),...lisatyt.map(x=>x.id)]);
+  return {rivit,muutetut,lisatyt,ennallaan:rivit.filter(r=>!koskettu.has(r.id))};
+}
+function vRivit(){
+  const d=RT; if(!d){ go("jobs",{},true); return; }
+  setTop("Tuo rivit tarjoukseen",true);
+  const j=DB.jobs.find(x=>x.nro===d.nro&&!x.suora);
+  if(!j){ $("#view").innerHTML=`<div class="note"><b>Tarjousta ${esc(d.nro)} ei löydy tästä selaimesta.</b><br>Tarjoukset ovat siinä selaimessa, jossa ne on tehty. Kopioi linkki ja avaa se samassa Chromessa, jossa käytät sovellusta.</div><button class="btn ghost" onclick="go('jobs',{},true)">Työmaihin</button>`; return; }
+  const t=rivitTulos(j,d), c0=calc(j), c1=calc({...j,rivit:t.rivit}), tyhja=!t.muutetut.length&&!t.lisatyt.length;
+  const maara=r=>r.tyyppi==="ali"?"":`${nf(r.maara)} ${r.yks} × ${eur(r.myynti)}`;
+  const rivi=(r,e)=>`<div class="li" style="align-items:flex-start"><div class="tx"><b style="white-space:normal">${esc(r.nimi||"Nimetön rivi")}</b>${e&&e.nimi!==r.nimi?`<span style="display:block">ennen: ${esc(e.nimi)}</span>`:""}<span>${esc(maara(r))}</span></div><div class="am num" style="text-align:right">${eur(rowSell(r))}${e&&Math.abs(rowSell(e)-rowSell(r))>=.005?`<div class="small muted" style="font-weight:400">ennen ${eur(rowSell(e))}</div>`:""}</div></div>`;
+  const osio=(o,rs)=>rs.length?`<h2>${o} (${rs.length})</h2><div class="panel">${rs.join("")}</div>`:"";
+  const sr=(l,a,b,v)=>`<div class="row between" style="padding:5px 0;${v?"font-weight:700;border-top:1px solid var(--multa3);margin-top:4px;padding-top:9px":""}"><span>${l}</span><span class="num" style="text-align:right"><span class="muted" style="font-weight:400">${eur0(a)} → </span>${eur0(b)}</span></div>`;
+  const S0=d.summat, ero=S0&&[[S0.tyo,c1.t.myynti],[S0.mat,c1.m.myynti],[S0.ali,c1.a.myynti]].some(([x,y])=>x!==undefined&&Math.abs(num(x)-y)>1);
+  $("#view").innerHTML=`
+    <h1>${esc(jobName(j))}</h1>
+    <p class="lead">${esc(j.nro)}. Asiakas, saate ja muut tiedot pysyvät ennallaan.</p>
+    ${j.status!=="luonnos"?`<div class="note">Tarjous on tilassa <b>${STATUS[j.status]}</b>. Muista lähettää asiakkaalle uusi PDF.</div>`:""}
+    ${ero?`<div class="note"><b>Summa poikkeaa listasta.</b> Olet ehkä muuttanut rivejä itse. Katso alta Pysyvät ennallaan -kohta, ettei sama rivi ole kahdesti.</div>`:""}
+    <div class="panel">
+      ${sr("Työ alv 0",c0.t.myynti,c1.t.myynti)}${sr("Materiaalit alv 0",c0.m.myynti,c1.m.myynti)}${sr("Alihankinnat alv 0",c0.a.myynti,c1.a.myynti)}${sr("Yhteensä sis. alv",c0.yht,c1.yht,true)}
+    </div>
+    ${tyhja?`<div class="note">Nämä rivit ovat jo tarjouksessa.</div><button class="btn" onclick="go('job',{id:'${j.id}'},true)">Avaa tarjous</button>`
+      :`<button class="btn" onclick="vieRivit('${j.id}')">Vie rivit tarjoukseen</button><p class="small muted" style="text-align:center;margin-top:6px">Vanhat rivit voi palauttaa tarjouksesta.</p>`}
+    ${osio("Muuttuvat",t.muutetut.map(([e,r])=>rivi(r,e)))}
+    ${osio("Uudet",t.lisatyt.map(r=>rivi(r)))}
+    ${osio("Pysyvät ennallaan",t.ennallaan.map(r=>rivi(r)))}`;
+}
+function vieRivit(id){
+  const j=job(id); if(!j||!RT) return;
+  const t=rivitTulos(j,RT);
+  j.rivitEnnenTuontia={aika:Date.now(),rivit:j.rivit}; j.rivit=t.rivit; RT=null; touch(j);
+  go("job",{id},true); go("preview",{id}); toast("Rivit viety tarjoukseen");
+}
+function undoRivit(id){
+  const j=job(id); if(!j||!j.rivitEnnenTuontia) return;
+  if(!confirm("Palautetaanko rivit ennen tuontia? Myös tuonnin jälkeen tekemäsi rivimuutokset poistuvat.")) return;
+  j.rivit=j.rivitEnnenTuontia.rivit; delete j.rivitEnnenTuontia; touch(j); render(); toast("Vanhat rivit palautettu");
+}
+
 /* =====================================================================
    TYÖMAA: tarjous-editori + toteuma
    ===================================================================== */
@@ -872,6 +970,8 @@ function editorHTML(j){
     ${j.muistiinpanot!=null&&j.muistiinpanot!==""?`<h2>Kohdekäynnin muistiinpanot</h2>
     <textarea rows="${Math.min(14,Math.max(5,String(j.muistiinpanot).split("\n").length+1))}" style="font-size:16px" oninput="setJ('${j.id}','muistiinpanot',this.value)">${esc(j.muistiinpanot)}</textarea>
     <p class="small muted" style="margin-top:4px">Vain sinulle, ei näy asiakkaan tarjouksessa.</p>`:""}
+
+    ${j.rivitEnnenTuontia?`<div class="note">Rivit tuotu linkistä ${fiDate(new Date(j.rivitEnnenTuontia.aika).toISOString())}.<button class="btn sm ghost" style="margin-top:8px" onclick="undoRivit('${j.id}')">Palauta rivit ennen tuontia</button></div>`:""}
 
     ${aiPanelHTML(j)}
 
@@ -1802,14 +1902,15 @@ $("#fileImport").onchange=e=>{
 
 /* ---------- Käynnistys ---------- */
 (function init(){
-  const kohde=location.hash.startsWith("#kohde=")?location.hash:"";
+  const kohde=location.hash.startsWith("#kohde=")?location.hash:"", rivit=location.hash.startsWith("#rivit=")?location.hash:"";
   const h=location.hash.slice(1).split("/");
   const name=["jobs","new","suora","receipt","hours","settings","job","preview","kaynti"].includes(h[0])?h[0]:"jobs";
   R={name,p:h[1]?{id:h[1]}:{}};
   if((name==="job"||name==="preview")&&!job(h[1])) R={name:"jobs",p:{}};
-  hist(R,location.hash&&!location.hash.startsWith("#kohde=")?location.hash:"#"+name+(R.p.id?"/"+R.p.id:""),true);
+  hist(R,location.hash&&!kohde&&!rivit?location.hash:"#"+name+(R.p.id?"/"+R.p.id:""),true);
   render();
   if(kohde) importKohde(kohde);
+  if(rivit) importRivit(rivit);
 })();
 </script>
 </body>
