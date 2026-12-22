@@ -230,7 +230,7 @@ nav.bar button.fab span.c svg{stroke:#1d170d;width:28px;height:28px;stroke-width
   #print{display:block!important}
   *{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}
 }
-.pdoc{width:210mm;min-height:296mm;background:#fff;color:#1d1a14;font-family:"Archivo",Arial,sans-serif;font-size:10pt;line-height:1.4;display:flex;flex-direction:column}
+.pdoc{-webkit-text-size-adjust:none;text-size-adjust:none;width:210mm;min-height:296mm;background:#fff;color:#1d1a14;font-family:"Archivo",Arial,sans-serif;font-size:10pt;line-height:1.4;display:flex;flex-direction:column}
 .pdoc .ph{background:#2B2417;padding:5mm 16mm;display:flex;justify-content:space-between;align-items:center;border-bottom:2.5px solid #C9A560}
 .pdoc .ph img{height:22mm;width:auto}
 .pdoc .ph .pc{color:#EFE9DD;text-align:right;font-size:9pt;line-height:1.5}
@@ -264,6 +264,28 @@ nav.bar button.fab span.c svg{stroke:#1d170d;width:28px;height:28px;stroke-width
 .pdoc .pvar ul{margin-left:4.5mm}
 .pdoc .psign{margin-top:7mm;display:grid;grid-template-columns:1fr 1fr;gap:10mm;font-size:8.5pt;color:#5d5444}
 .pdoc .psign div{border-top:.3mm solid #8a7f6c;padding-top:1.5mm}
+/* Sivunvaihto: laatikot, ehdot ja allekirjoitus pysyvät ehjinä, jatkosivuilla on ylämarginaali */
+.pdoc .ptots,.pdoc .pvar,.pdoc .psign,.pdoc .pinfo,.pdoc table.pt tr{break-inside:avoid}
+.pdoc table.pt tr.grp{break-after:avoid}
+.pdoc .pvar,.pdoc .psign{break-after:avoid}
+.pdoc .psaate{orphans:3;widows:3}
+.pdoc.moni,.pdoc.moni .pb{display:block}
+.pdoc.moni .pb{padding-top:12mm;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.pdoc.moni .pf{margin-top:8mm}
+/* Tiivis asettelu, kun tarjous menisi vain vähän yli yhden sivun (pdfSovita) */
+.pdoc.tiivis .ph{padding-top:3mm;padding-bottom:3mm}
+.pdoc.tiivis .ph img{height:18mm}
+.pdoc.tiivis .pb{zoom:var(--z,1);padding:5mm calc(16mm / var(--z,1)) 4mm}
+.pdoc.tiivis .ptitle{padding-bottom:2mm;margin-bottom:3mm}
+.pdoc.tiivis .pinfo{margin-bottom:3mm}
+.pdoc.tiivis .psaate{padding:2.5mm 4mm;margin-bottom:3.5mm;line-height:1.32}
+.pdoc.tiivis table.pt{margin-bottom:3mm}
+.pdoc.tiivis table.pt th{padding:1.5mm 2.5mm}
+.pdoc.tiivis table.pt td{padding:1.2mm 2.5mm}
+.pdoc.tiivis .ptots{margin-top:1mm}
+.pdoc.tiivis .pvar{margin-top:3.5mm;line-height:1.32}
+.pdoc.tiivis .psign{margin-top:10mm}
+.pdoc.tiivis .pf{padding-top:2.5mm}
 .pdoc .pf{margin-top:auto;padding-top:5mm;font-size:8pt;color:#8a7f6c;text-align:center;border-top:.3mm solid #e6dfd0}
 
 /* Työtuntilista (vanhan pohjan mukainen) */
@@ -1336,6 +1358,22 @@ function pdfHTML(j){
       <div class="pf">${esc(y.nimi)}  |  Y-tunnus ${esc(y.ytunnus)}  |  ${esc(y.osoite)}  |  ${esc(y.www)}</div>
     </div></div>`;
 }
+/* Sovittaa tarjouksen yhdelle A4-sivulle: ensin normaali koko, sitten tiivis asettelu ja
+   enintään 12 % pienempi teksti. Jos ei silti mahdu, normaali koko ja siisti jako sivuille. */
+function pdfSovita(root){
+  const d=root.querySelector(".pdoc"); if(!d) return;
+  const raja=292*96/25.4; // sivu on 297 mm, loput varaa tulostuksen pienille eroille
+  const mahtuu=()=>d.offsetHeight<=raja;
+  d.classList.remove("tiivis","moni"); d.style.removeProperty("--z");
+  d.style.minHeight="0";
+  let ok=mahtuu();
+  if(!ok){
+    d.classList.add("tiivis");
+    for(let z=100;z>=88&&!ok;z--){ d.style.setProperty("--z",z/100); ok=mahtuu(); }
+    if(!ok){ d.classList.remove("tiivis"); d.style.removeProperty("--z"); d.classList.add("moni"); }
+  }
+  d.style.minHeight="";
+}
 function vPreview(p){
   const j=job(p.id); if(!j){ go("jobs",{},true); return; }
   setTop("Esikatselu",true);
@@ -1351,14 +1389,19 @@ function vPreview(p){
       ${j.asiakas.email?`<button class="btn ghost" onclick="mailTo('${j.id}')">Avaa sähköposti asiakkaalle</button>`:""}
       <p class="small muted" style="text-align:center">Tulostusikkunassa valitse <b>Tallenna PDF-muodossa</b>.</p>
     </div>`;
-  fitPreview();
+  const sovita=()=>{ const s=$("#pvs"); if(R.name==="preview"&&s){ pdfSovita(s); fitPreview(); } };
+  sovita(); document.fonts?.ready.then(sovita);
 }
 function fitPreview(){ const w=$("#pvw"), s=$("#pvs"); if(!w||!s) return; const mm=s.firstElementChild.offsetWidth; const k=w.clientWidth/mm; s.style.transform=`scale(${k})`; w.style.height=(s.firstElementChild.offsetHeight*k)+"px"; }
 window.addEventListener("resize",()=>R.name==="preview"&&fitPreview());
-function approvePrint(id){
+async function approvePrint(id){
   const j=job(id);
   if(j.status==="luonnos"){ j.status="lahetetty"; j.lahetetty=Date.now(); touch(j); }
-  $("#print").innerHTML=pdfHTML(j);
+  const pr=$("#print"); pr.innerHTML=pdfHTML(j);
+  // Mitataan näkymättömissä samalla fontilla, jolla tulostetaan
+  pr.style.cssText="display:block;position:absolute;left:-9999px;top:0;visibility:hidden";
+  try{ await Promise.race([document.fonts?.ready,new Promise(r=>setTimeout(r,1500))]); pdfSovita(pr); }
+  finally{ pr.style.cssText=""; }
   const t=document.title; document.title=`Tarjous ${j.nro} ${j.asiakas.nimi||""}`.trim();
   setTimeout(()=>{ window.print(); document.title=t; },150);
 }
